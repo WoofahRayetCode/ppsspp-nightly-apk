@@ -7,6 +7,7 @@ root = pathlib.Path(__file__).resolve().parents[1]
 workflow = yaml.safe_load((root / '.github/workflows/build-apk.yml').read_text())
 assert workflow['concurrency']['cancel-in-progress'] is False
 assert workflow[True]['schedule'] == [{'cron': '0 3 * * *'}]
+assert workflow['env']['RELEASE_TAG'] == 'ppsspp-nightly'
 steps = workflow['jobs']['build']['steps']
 for step in steps:
     if 'run' in step:
@@ -62,12 +63,17 @@ exit 42
         print('PASS', name)
 print('PASS workflow YAML, concurrency, all embedded shell syntax, arguments, logs, delays, exit codes, timeout idempotence')
 
-cleanup = next(s['run'] for s in steps if s['name'] == 'Drop old releases')
-assert 'publishedAt' in cleanup
-assert '.tagName != env.CURRENT_TAG' in cleanup
-assert 'createdAt' not in cleanup
-assert 'KEEP_OLD=$((KEEP - 1))' in cleanup
-assert 'gh release delete "${TAGS[$i]}" --yes --cleanup-tag' in cleanup
+publish = next(s['run'] for s in steps if s['name'] == 'Publish GitHub Release')
+assert 'TAG="${RELEASE_TAG}"' in publish
+assert 'gh release upload "$TAG" "$ASSET"' in publish
+assert 'gh release edit "$TAG"' in publish
+assert 'gh release create "$TAG"' in publish
+assert 'gh release delete-asset "$TAG" "$old_asset"' in publish
+
+cleanup = next(s['run'] for s in steps if s['name'] == 'Drop old release tags')
+assert 'select(.tagName != env.CURRENT_TAG)' in cleanup
+assert 'gh release delete "$tag"' in cleanup
+assert '--cleanup-tag' in cleanup
 
 import json
 obtainium = json.loads((root / 'ppsspp-nightly.obtainium.json').read_text())
@@ -78,5 +84,9 @@ assert app['id'] == 'org.ppsspp.ppsspp'
 assert app['overrideSource'] == 'GitHub'
 assert app['categories'] == ['Emulator']
 assert settings['includePrereleases'] is True
+assert settings['releaseTitleAsVersion'] is True
+assert settings['versionExtractionRegEx'] == r'^PPSSPP (.+)$'
+assert settings['matchGroupToUse'] == '$1'
 assert settings['apkFilterRegEx'] == r'^ppsspp_v.*\.apk$'
-print('PASS daily schedule, release retention, and Obtainium configuration')
+assert re.match(settings['versionExtractionRegEx'], 'PPSSPP v1.20.4-5514-gfc21e5842').group(1) == 'v1.20.4-5514-gfc21e5842'
+print('PASS daily schedule, rolling release, release pruning, and Obtainium configuration')

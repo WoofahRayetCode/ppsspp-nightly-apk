@@ -21,7 +21,7 @@ permissions:
 env:
   UPSTREAM_REPO: hrydgard/ppsspp
   GH_REPO: WoofahRayetCode/ppsspp-nightly-apk
-  KEEP_RELEASES: "3"
+  RELEASE_TAG: ppsspp-nightly
 
 jobs:
   build:
@@ -204,9 +204,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
+          TAG="${RELEASE_TAG}"
           SHA="${{ steps.upstream.outputs.sha }}"
           DESC="${{ steps.ver.outputs.desc }}"
+          ASSET="${{ steps.apk.outputs.file }}"
+          ASSET_NAME=$(basename "$ASSET")
           BODY=$(cat <<EOF
           Unofficial Android APK built from [${UPSTREAM_REPO}@${SHA:0:12}](https://github.com/${UPSTREAM_REPO}/commit/${SHA}).
 
@@ -220,29 +222,38 @@ jobs:
           Source: https://github.com/${UPSTREAM_REPO}
           EOF
           )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete "$TAG" --yes
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" \
+              --prerelease \
+              --title "PPSSPP ${DESC}" \
+              --notes "$BODY"
+          else
+            gh release create "$TAG" --repo "$GH_REPO" \
+              --prerelease \
+              --title "PPSSPP ${DESC}" \
+              --notes "$BODY" \
+              "$ASSET"
           fi
-          gh release create "$TAG" \
-            --prerelease \
-            --title "PPSSPP ${DESC}" \
-            --notes "$BODY" \
-            "${{ steps.apk.outputs.file }}"
 
-      - name: Drop old releases
+          mapfile -t OLD_ASSETS < <(CURRENT_ASSET="$ASSET_NAME" \
+            gh release view "$TAG" --repo "$GH_REPO" --json assets \
+            --jq '.assets[].name | select(. != env.CURRENT_ASSET)')
+          for old_asset in "${OLD_ASSETS[@]}"; do
+            echo "Deleting old asset ${old_asset}"
+            gh release delete-asset "$TAG" "$old_asset" --repo "$GH_REPO" --yes
+          done
+
+      - name: Drop old release tags
         if: steps.skip.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CURRENT_TAG: ${{ steps.ver.outputs.tag }}
         run: |
           set -euo pipefail
-          mapfile -t TAGS < <(gh release list --limit 100 --json tagName,isPrerelease,publishedAt \
-            --jq 'map(select(.isPrerelease and .tagName != env.CURRENT_TAG)) | sort_by(.publishedAt) | reverse | .[].tagName')
-          KEEP="${KEEP_RELEASES}"
-          KEEP_OLD=$((KEEP - 1))
-          for i in "${!TAGS[@]}"; do
-            if [ "$i" -ge "$KEEP_OLD" ]; then
-              echo "Deleting old release ${TAGS[$i]}"
-              gh release delete "${TAGS[$i]}" --yes --cleanup-tag
-            fi
+          mapfile -t TAGS < <(CURRENT_TAG="$RELEASE_TAG" \
+            gh release list --repo "$GH_REPO" --limit 100 --json tagName \
+            --jq '.[] | select(.tagName != env.CURRENT_TAG) | .tagName')
+          for tag in "${TAGS[@]}"; do
+            echo "Deleting old release ${tag}"
+            gh release delete "$tag" --repo "$GH_REPO" --yes --cleanup-tag
           done

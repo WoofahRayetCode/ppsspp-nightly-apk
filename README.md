@@ -17,8 +17,8 @@ This is **not** an official PPSSPP project. The APKs are GPL-2.0-or-later PPSSPP
 
 - Cron once daily at 03:00 UTC, plus **Actions → Build PPSSPP Android APK → Run workflow**.
 - If `master` has not changed since the last published release, the job exits without building.
-- Otherwise it checks out that commit with submodules, runs `./gradlew assembleNormalOptimized` (same task as PPSSPP’s `manual_generate_apk.yml`), and creates a prerelease tagged with `git describe` (for example `v1.20.4-1815-g3b2f0f0c1f31`).
-- Only the latest **3** prereleases are kept.
+- Otherwise it checks out that commit with submodules, runs `./gradlew assembleNormalOptimized` (same task as PPSSPP’s `manual_generate_apk.yml`), and updates the single `ppsspp-nightly` prerelease.
+- The release title contains `git describe` (for example `v1.20.4-1815-g3b2f0f0c1f31`), while old APK assets and release tags are removed.
 
 It does **not** build every intermediate commit. If several land during one build, the next run takes current `master`.
 

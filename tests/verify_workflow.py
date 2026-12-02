@@ -6,6 +6,7 @@ import os, pathlib, subprocess, tempfile, yaml
 root = pathlib.Path(__file__).resolve().parents[1]
 workflow = yaml.safe_load((root / '.github/workflows/build-apk.yml').read_text())
 assert workflow['concurrency']['cancel-in-progress'] is False
+assert workflow[True]['schedule'] == [{'cron': '0 3 * * *'}]
 steps = workflow['jobs']['build']['steps']
 for step in steps:
     if 'run' in step:
@@ -60,3 +61,22 @@ exit 42
         assert prop.read_text() == original+'networkTimeout=60000\n'
         print('PASS', name)
 print('PASS workflow YAML, concurrency, all embedded shell syntax, arguments, logs, delays, exit codes, timeout idempotence')
+
+cleanup = next(s['run'] for s in steps if s['name'] == 'Drop old releases')
+assert 'publishedAt' in cleanup
+assert '.tagName != env.CURRENT_TAG' in cleanup
+assert 'createdAt' not in cleanup
+assert 'KEEP_OLD=$((KEEP - 1))' in cleanup
+assert 'gh release delete "${TAGS[$i]}" --yes --cleanup-tag' in cleanup
+
+import json
+obtainium = json.loads((root / 'ppsspp-nightly.obtainium.json').read_text())
+assert len(obtainium) == 1
+app = obtainium[0]
+settings = json.loads(app['additionalSettings'])
+assert app['id'] == 'org.ppsspp.ppsspp'
+assert app['overrideSource'] == 'GitHub'
+assert app['categories'] == ['Emulator']
+assert settings['includePrereleases'] is True
+assert settings['apkFilterRegEx'] == r'^ppsspp_v.*\.apk$'
+print('PASS daily schedule, release retention, and Obtainium configuration')

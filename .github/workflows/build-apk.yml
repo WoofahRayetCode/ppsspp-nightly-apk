@@ -2,8 +2,8 @@ name: Build PPSSPP Android APK
 
 on:
   schedule:
-    # Cheap when master is unchanged (API check only).
-    - cron: "*/30 * * * *"
+    # One nightly build; unpublished changes can also be built manually.
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -233,14 +233,16 @@ jobs:
         if: steps.skip.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ steps.ver.outputs.tag }}
         run: |
           set -euo pipefail
-          mapfile -t TAGS < <(gh release list --limit 20 --json tagName,isPrerelease,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[] | select(.isPrerelease) | .tagName')
+          mapfile -t TAGS < <(gh release list --limit 100 --json tagName,isPrerelease,publishedAt \
+            --jq 'map(select(.isPrerelease and .tagName != env.CURRENT_TAG)) | sort_by(.publishedAt) | reverse | .[].tagName')
           KEEP="${KEEP_RELEASES}"
+          KEEP_OLD=$((KEEP - 1))
           for i in "${!TAGS[@]}"; do
-            if [ "$i" -ge "$KEEP" ]; then
+            if [ "$i" -ge "$KEEP_OLD" ]; then
               echo "Deleting old release ${TAGS[$i]}"
-              gh release delete "${TAGS[$i]}" --yes --cleanup-tag || true
+              gh release delete "${TAGS[$i]}" --yes --cleanup-tag
             fi
           done
